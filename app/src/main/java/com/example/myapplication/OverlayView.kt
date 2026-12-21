@@ -13,50 +13,73 @@ class OverlayView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    // Список дефектов: (cx, cy, radius) в координатах кадра
-    private var defects: List<Triple<Float, Float, Float>> = emptyList()
-    private var frameWidth: Int = 0
-    private var frameHeight: Int = 0
+    data class Region(
+        val cx: Float,
+        val cy: Float,
+        val radius: Float,
+        val filterNumber: Int
+    )
+
+    private var regions: List<Region> = emptyList()
+    private var imageWidth: Int = 0
+    private var imageHeight: Int = 0
 
     private val circlePaint = Paint().apply {
-        color = Color.RED
         style = Paint.Style.STROKE
-        strokeWidth = 8f
+        strokeWidth = 6f
         isAntiAlias = true
     }
 
     private val textPaint = Paint().apply {
-        color = Color.GREEN
+        color = Color.YELLOW
         textSize = 40f
         isAntiAlias = true
+        setShadowLayer(4f, 2f, 2f, Color.BLACK)
     }
 
-    /**
-     * Вызывается из MainActivity при получении результата из Python.
-     * defects — список (cx, cy, radius) в координатах кадра (width x height).
-     */
-    fun updateDefects(newDefects: List<Triple<Float, Float, Float>>, w: Int, h: Int) {
-        defects = newDefects
-        frameWidth = w
-        frameHeight = h
-        postInvalidate()  // перерисовать на UI-потоке
+    private val filterColors = mapOf(
+        1 to Color.CYAN,
+        2 to Color.GREEN,
+        3 to Color.MAGENTA,
+        4 to Color.YELLOW,
+        5 to Color.RED
+    )
+
+    fun updateRegions(newRegions: List<Region>, imgW: Int, imgH: Int) {
+        regions = newRegions
+        imageWidth = imgW
+        imageHeight = imgH
+        postInvalidate()
+    }
+
+    fun clear() {
+        regions = emptyList()
+        imageWidth = 0
+        imageHeight = 0
+        postInvalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (defects.isEmpty() || frameWidth == 0 || frameHeight == 0) return
+        if (regions.isEmpty() || imageWidth == 0 || imageHeight == 0) return
 
-        // Масштабируем координаты кадра в координаты View
-        val scaleX = width.toFloat() / frameWidth
-        val scaleY = height.toFloat() / frameHeight
+        val viewW = width.toFloat()
+        val viewH = height.toFloat()
+        val scale = minOf(viewW / imageWidth, viewH / imageHeight)
+        val scaledW = imageWidth * scale
+        val scaledH = imageHeight * scale
+        val offsetX = (viewW - scaledW) / 2f
+        val offsetY = (viewH - scaledH) / 2f
 
-        defects.forEachIndexed { index, (cx, cy, radius) ->
-            val sx = cx * scaleX
-            val sy = cy * scaleY
-            val sr = radius * scaleX
+        for (r in regions) {
+            val sx = r.cx * scale + offsetX
+            val sy = r.cy * scale + offsetY
+            val sr = r.radius * scale
 
+            circlePaint.color = filterColors[r.filterNumber] ?: Color.WHITE
             canvas.drawCircle(sx, sy, sr, circlePaint)
-            canvas.drawText("#${index + 1}", sx + sr, sy - sr, textPaint)
+
+            canvas.drawText("#${r.filterNumber}", sx + sr + 8f, sy - sr - 8f, textPaint)
         }
     }
 }

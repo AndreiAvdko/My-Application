@@ -23,6 +23,11 @@
                 android:scaleType="fitCenter"
                 android:contentDescription="@string/no_image" />
 
+            <com.example.myapplication.OverlayView
+                android:id="@+id/overlayView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
             <TextView
                 android:id="@+id/imagePlaceholder"
                 android:layout_width="wrap_content"

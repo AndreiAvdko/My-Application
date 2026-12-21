@@ -25,6 +25,7 @@ import org.json.JSONArray
 class ManualFragment : Fragment() {
 
     private lateinit var imageView: ImageView
+    private lateinit var overlayView: OverlayView
     private lateinit var imagePlaceholder: TextView
     private lateinit var filtersContainer: LinearLayout
     private lateinit var resultsText: TextView
@@ -74,6 +75,7 @@ class ManualFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         imageView = view.findViewById(R.id.imageView)
+        overlayView = view.findViewById(R.id.overlayView)
         imagePlaceholder = view.findViewById(R.id.imagePlaceholder)
         filtersContainer = view.findViewById(R.id.filtersContainer)
         resultsText = view.findViewById(R.id.resultsText)
@@ -83,7 +85,6 @@ class ManualFragment : Fragment() {
             Python.start(com.chaquo.python.android.AndroidPlatform(requireContext()))
         }
         visionEngine = Python.getInstance().getModule("vision_engine")
-        Log.d("VisionEngine", "visionEngine loaded: $visionEngine")
         Log.d("VisionEngine", "visionEngine loaded: $visionEngine")
 
         // Загружаем реестр фильтров из Python
@@ -153,7 +154,6 @@ class ManualFragment : Fragment() {
             return
         }
 
-
         val selected = getSelectedFilterIds()
         Log.d("VisionResult", "selected filters=$selected")
         if (selected.isEmpty()) {
@@ -205,6 +205,23 @@ class ManualFragment : Fragment() {
         // Парсим результаты
         val parsed = parseResults(results)
         showResults(parsed)
+
+        // Отрисовка результатов поверх изображения
+        val overlayRegions = mutableListOf<OverlayView.Region>()
+        for (r in parsed) {
+            for (region in r.regions) {
+                overlayRegions.add(
+                    OverlayView.Region(
+                        cx = region.first,
+                        cy = region.second,
+                        radius = region.third,
+                        filterNumber = r.number
+                    )
+                )
+            }
+        }
+        Log.d("VisionResult", "overlayRegions=$overlayRegions")
+        overlayView.updateRegions(overlayRegions, width, height)
     }
 
     private fun parseResults(results: PyObject?): List<FilterResult> {
@@ -253,6 +270,7 @@ class ManualFragment : Fragment() {
         if (bitmap != null) {
             imageView.setImageBitmap(bitmap)
             imagePlaceholder.visibility = View.GONE
+            overlayView.clear()
         } else {
             toast("Не удалось загрузить изображение")
         }
@@ -277,6 +295,7 @@ class ManualFragment : Fragment() {
         imageView.setImageDrawable(null)
         imagePlaceholder.visibility = View.VISIBLE
         resultsText.text = getString(R.string.no_filters_selected)
+        overlayView.clear()
         for (i in 0 until filtersContainer.childCount) {
             (filtersContainer.getChildAt(i) as? CheckBox)?.isChecked = false
         }
