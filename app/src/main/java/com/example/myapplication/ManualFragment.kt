@@ -21,6 +21,7 @@ import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import java.io.File
 import org.json.JSONArray
+import org.json.JSONObject
 
 class ManualFragment : Fragment() {
 
@@ -29,8 +30,13 @@ class ManualFragment : Fragment() {
     private lateinit var imagePlaceholder: TextView
     private lateinit var filtersContainer: LinearLayout
     private lateinit var resultsText: TextView
+    private lateinit var prefs: PreferencesHelper
+
+    private var lastOverlayRegions: List<OverlayView.Region> = emptyList()
 
     private var currentImagePath: String? = null
+
+    private var filterParams: JSONObject = JSONObject()
     private var visionEngine: PyObject? = null
 
     private var filterIds = listOf(
@@ -79,6 +85,8 @@ class ManualFragment : Fragment() {
         imagePlaceholder = view.findViewById(R.id.imagePlaceholder)
         filtersContainer = view.findViewById(R.id.filtersContainer)
         resultsText = view.findViewById(R.id.resultsText)
+        prefs = PreferencesHelper(requireContext())
+        filterParams = JSONObject(prefs.getFilterParams())
 
         // Инициализация Python (если ещё не запущен)
         if (!Python.isStarted()) {
@@ -101,7 +109,11 @@ class ManualFragment : Fragment() {
             processImage()
         }
         view.findViewById<Button>(R.id.btnSave).setOnClickListener {
-            toast("Сохранить — будет реализовано на Этапе 5")
+            saveResult()
+        }
+        view.findViewById<Button>(R.id.btnSave).setOnLongClickListener {
+            showFolderDialog()
+            true
         }
         view.findViewById<Button>(R.id.btnReset).setOnClickListener {
             resetState()
@@ -130,6 +142,18 @@ class ManualFragment : Fragment() {
             val cb = CheckBox(requireContext()).apply {
                 text = "#${info.number} ${info.name}"
                 tag = info.id
+                setOnLongClickListener {
+                    FilterSettingsDialog(
+                        requireContext(),
+                        info.id,
+                        visionEngine,
+                        filterParams.optJSONObject(info.id)
+                    ) { newParams ->
+                        filterParams.put(info.id, newParams)
+                        prefs.setFilterParams(filterParams.toString())
+                    }.show()
+                    true
+                }
             }
             filtersContainer.addView(cb)
         }
@@ -191,13 +215,16 @@ class ManualFragment : Fragment() {
         val filterIdsJson = JSONArray(selected).toString()
 
         Log.d("VisionResult", "visionEngine=$visionEngine, bytes=${bytes.size}, w=$width, h=$height, stride=${width * 4}")
+        val paramsJson = filterParams.toString()
+
         val results = visionEngine?.callAttr(
             "process_filters",
             bytes,
             width,
             height,
             width * 4,  // rowStride = width * 4 для ровного RGBA
-            filterIdsJson
+            filterIdsJson,
+            paramsJson
         )
 
         Log.d("VisionResult", "results=$results")
@@ -220,6 +247,7 @@ class ManualFragment : Fragment() {
                 )
             }
         }
+        lastOverlayRegions = overlayRegions
         Log.d("VisionResult", "overlayRegions=$overlayRegions")
         overlayView.updateRegions(overlayRegions, width, height)
     }
@@ -299,10 +327,94 @@ class ManualFragment : Fragment() {
         for (i in 0 until filtersContainer.childCount) {
             (filtersContainer.getChildAt(i) as? CheckBox)?.isChecked = false
         }
+        lastOverlayRegions = emptyList()
     }
 
     private fun toast(msg: String) {
         Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun saveResult() {
+        val path = currentImagePath
+        if (path == null) {
+            toast("Сначала выберите изображение")
+            return
+        }
+
+        // Собираем итоговое изображение: исходное + нарисованные кружки
+        val sourceBmp = BitmapFactory.decodeFile(path)
+        if (sourceBmp == null) {
+            toast("Не удалось загрузить изображение")
+            return
+        }
+
+        // Рисуем кружки на копии изображения
+        val resultBmp = drawOverlayOnBitmap(sourceBmp)
+
+        val folder = prefs.getSaveFolder()
+        val filename = "okraina_${System.currentTimeMillis()}.jpg"
+
+        if (ImageSaver.saveBitmap(requireContext(), resultBmp, folder, filename)) {
+            toast("Сохранено в Pictures/$folder/$filename")
+        } else {
+            toast("Ошибка сохранения")
+        }
+    }
+
+    private fun drawOverlayOnBitmap(source: android.graphics.Bitmap): android.graphics.Bitmap {
+        val mutable = source.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+        val canvas = android.graphics.Canvas(mutable)
+
+        // Масштаб: координаты из Python — в пикселях исходного изображения
+        // (mutable имеет тот же размер, что source, поэтому масштаб = 1)
+        val circlePaint = android.graphics.Paint().apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 8f
+            isAntiAlias = true
+        }
+        val textPaint = android.graphics.Paint().apply {
+            color = android.graphics.Color.YELLOW
+            textSize = 48f
+            isAntiAlias = true
+            setShadowLayer(4f, 2f, 2f, android.graphics.Color.BLACK)
+        }
+
+        // Получаем регионы из OverlayView (нужно сохранить их в поле)
+        val regions = lastOverlayRegions
+        for (r in regions) {
+            circlePaint.color = filterColor(r.filterNumber)
+            canvas.drawCircle(r.cx, r.cy, r.radius, circlePaint)
+            canvas.drawText("#${r.filterNumber}", r.cx + r.radius + 8f, r.cy - r.radius - 8f, textPaint)
+        }
+
+        return mutable
+    }
+
+    private fun filterColor(number: Int): Int {
+        return when (number) {
+            1 -> android.graphics.Color.CYAN
+            2 -> android.graphics.Color.GREEN
+            3 -> android.graphics.Color.MAGENTA
+            4 -> android.graphics.Color.YELLOW
+            5 -> android.graphics.Color.RED
+            else -> android.graphics.Color.WHITE
+        }
+    }
+
+    private fun showFolderDialog() {
+        val editText = android.widget.EditText(requireContext()).apply {
+            setText(prefs.getSaveFolder())
+        }
+        android.app.AlertDialog.Builder(requireContext())
+            .setTitle("Папка сохранения")
+            .setView(editText)
+            .setPositiveButton("OK") { _, _ ->
+                val newFolder = editText.text.toString().trim().ifEmpty { "Okraina/Manual" }
+                prefs.setSaveFolder(newFolder)
+                toast("Папка: Pictures/$newFolder")
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     data class FilterInfo(val id: String, val number: Int, val name: String)

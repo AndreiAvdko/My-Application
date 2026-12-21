@@ -82,22 +82,23 @@ def decode_frame(java_bytes, width, height, row_stride):
 # ============ ФИЛЬТРЫ ======================================
 # ============================================================
 def filter_glove(bgr, params=None):
-    """
-    Фильтр «Перчатки». Пока заглушка: ищем синие области.
-    Возвращает {"found": bool, "count": int, "regions": [(cx, cy, r), ...]}.
-    """
     params = params or {}
+    h_min = int(params.get("h_min", 100))
+    h_max = int(params.get("h_max", 130))
+    s_min = int(params.get("s_min", 80))
+    v_min = int(params.get("v_min", 50))
+    min_area = int(params.get("min_area", 100))
+
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
-    # Синий диапазон (заглушка — потом заменим на реальный алгоритм)
-    lower = np.array([100, 80, 50])
-    upper = np.array([130, 255, 255])
+    lower = np.array([h_min, s_min, v_min])
+    upper = np.array([h_max, 255, 255])
     mask = cv2.inRange(hsv, lower, upper)
 
     cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     regions = []
     for c in cnts:
         area = cv2.contourArea(c)
-        if area < 100:
+        if area < min_area:
             continue
         x, y, w, h = cv2.boundingRect(c)
         cx = x + w / 2.0
@@ -121,7 +122,13 @@ FILTER_REGISTRY = [
         "number": 1,
         "name": "Перчатки",
         "func": filter_glove,
-        "params": {},
+        "params": {
+                    "h_min": 100,
+                    "h_max": 130,
+                    "s_min": 80,
+                    "v_min": 50,
+                    "min_area": 100,
+        },
     },
     # Сюда будем добавлять новые фильтры:
     # {"id": "metal", "number": 2, "name": "Металл", "func": filter_metal, "params": {}},
@@ -135,18 +142,21 @@ def get_filter_registry():
         for f in FILTER_REGISTRY
     ]
 
+def get_filter_params(filter_id):
+    for f in FILTER_REGISTRY:
+        if f["id"] == filter_id:
+            return f.get("params", {})
+    return {}
 
-def process_filters(java_bytes, width, height, row_stride, filter_ids_json):
-    """
-    Запускает выбранные фильтры на изображении.
-    Принимает ByteArray (RGBA), декодирует в BGR, запускает фильтры.
-    """
+
+def process_filters(java_bytes, width, height, row_stride, filter_ids_json, params_json="{}"):
     bgr = decode_frame(java_bytes, width, height, row_stride)
     if bgr is None:
         return []
 
     try:
         filter_ids = json.loads(filter_ids_json)
+        all_params = json.loads(params_json)
     except Exception:
         return []
 
@@ -155,7 +165,10 @@ def process_filters(java_bytes, width, height, row_stride, filter_ids_json):
         if f["id"] not in filter_ids:
             continue
         try:
-            result = f["func"](bgr, f.get("params"))
+            # Параметры: по умолчанию из реестра, переопределённые из Kotlin
+            params = dict(f.get("params", {}))
+            params.update(all_params.get(f["id"], {}))
+            result = f["func"](bgr, params)
             results.append({
                 "id": f["id"],
                 "number": f["number"],
