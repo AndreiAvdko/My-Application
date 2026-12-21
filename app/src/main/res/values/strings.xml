@@ -1,3 +1,25 @@
 <resources>
-    <string name="app_name">My Application</string>
+    <string name="app_name">Okraina</string>
+
+    <!-- Режимы -->
+    <string name="mode_manual">Ручной</string>
+    <string name="mode_auto">Авто</string>
+
+    <!-- Ручной режим -->
+    <string name="btn_capture">Снять</string>
+    <string name="btn_load">Загрузить</string>
+    <string name="btn_process">Обработать</string>
+    <string name="btn_save">Сохранить</string>
+    <string name="btn_reset">Сбросить</string>
+
+    <string name="label_filters">Фильтры</string>
+    <string name="label_results">Результат</string>
+    <string name="no_image">Изображение не выбрано</string>
+    <string name="no_filters_selected">Фильтры не выбраны</string>
+    <string name="no_defects">Включений не обнаружено</string>
+    <string name="filter_glove">Перчатки</string>
+
+    <!-- Авто (заглушка) -->
+    <string name="auto_stub">Автоматический режим в разработке</string>
+    <string name="camera_permission_denied">Разрешение на камеру не получено</string>
 </resources>
