@@ -46,6 +46,7 @@ class OverlayView @JvmOverloads constructor(
     )
 
     fun updateRegions(newRegions: List<Region>, imgW: Int, imgH: Int) {
+        if (regions == newRegions && imageWidth == imgW && imageHeight == imgH) return
         regions = newRegions
         imageWidth = imgW
         imageHeight = imgH

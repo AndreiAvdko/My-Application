@@ -22,6 +22,8 @@ import com.chaquo.python.Python
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 
 class ManualFragment : Fragment() {
 
@@ -32,7 +34,14 @@ class ManualFragment : Fragment() {
     private lateinit var resultsText: TextView
     private lateinit var prefs: PreferencesHelper
 
+    private lateinit var stepSpinner: android.widget.Spinner
+
+    private val processingExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var currentStep = 0
+
     private var lastOverlayRegions: List<OverlayView.Region> = emptyList()
+
+    private val stepCache = mutableMapOf<Int, android.graphics.Bitmap>()
 
     private var currentImagePath: String? = null
 
@@ -84,9 +93,25 @@ class ManualFragment : Fragment() {
         overlayView = view.findViewById(R.id.overlayView)
         imagePlaceholder = view.findViewById(R.id.imagePlaceholder)
         filtersContainer = view.findViewById(R.id.filtersContainer)
-        resultsText = view.findViewById(R.id.resultsText)
         prefs = PreferencesHelper(requireContext())
         filterParams = JSONObject(prefs.getFilterParams())
+        resultsText = view.findViewById(R.id.resultsText)
+
+        stepSpinner = view.findViewById(R.id.stepSpinner)
+        val steps = listOf("Оригинал", "Шаг 0: матирование", "Шаг 1: ROI", "Шаг 2: включения", "Шаг 3: результат")
+        val adapter = android.widget.ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, steps)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        stepSpinner.adapter = adapter
+
+        stepSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                currentStep = position
+                if (currentImagePath != null) {
+                    renderStep(position)
+                }
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
 
         // Инициализация Python (если ещё не запущен)
         if (!Python.isStarted()) {
@@ -171,85 +196,58 @@ class ManualFragment : Fragment() {
     }
 
     private fun processImage() {
-        Log.d("VisionResult", "processImage called, path=$currentImagePath")
         val path = currentImagePath
-        if (path == null) {
-            toast("Сначала выберите изображение")
-            return
-        }
-
+        if (path == null) { toast("Сначала выберите изображение"); return }
         val selected = getSelectedFilterIds()
-        Log.d("VisionResult", "selected filters=$selected")
-        if (selected.isEmpty()) {
-            toast("Выберите хотя бы один фильтр")
-            return
-        }
+        if (selected.isEmpty()) { toast("Выберите хотя бы один фильтр"); return }
 
-        val bmp = BitmapFactory.decodeFile(path)
-        if (bmp == null) {
-            toast("Не удалось загрузить изображение")
-            return
-        }
+        resultsText.text = "Обработка..."
+        processingExecutor.execute {
+            try {
+                val bmp = BitmapFactory.decodeFile(path) ?: return@execute
+                val width = bmp.width
+                val height = bmp.height
+                val bytes = ByteArray(width * height * 4)
+                val intPixels = IntArray(width * height)
+                bmp.getPixels(intPixels, 0, width, 0, 0, width, height)
 
-        // Конвертируем Bitmap в ByteArray (RGBA)
-        val width = bmp.width
-        val height = bmp.height
-        val bytes = ByteArray(width * height * 4)
-        val intPixels = IntArray(width * height)
-        bmp.getPixels(intPixels, 0, width, 0, 0, width, height)
+                for (i in intPixels.indices) {
+                    val p = intPixels[i]
+                    val a = (p shr 24) and 0xFF
+                    val r = (p shr 16) and 0xFF
+                    val g = (p shr 8) and 0xFF
+                    val b = p and 0xFF
+                    val idx = i * 4
+                    bytes[idx] = r.toByte()
+                    bytes[idx + 1] = g.toByte()
+                    bytes[idx + 2] = b.toByte()
+                    bytes[idx + 3] = a.toByte()
+                }
 
-        // Bitmap хранит ARGB (int), а Python ждёт RGBA (4 байта на пиксель)
-        for (i in intPixels.indices) {
-            val p = intPixels[i]
-            val a = (p shr 24) and 0xFF
-            val r = (p shr 16) and 0xFF
-            val g = (p shr 8) and 0xFF
-            val b = p and 0xFF
-            val idx = i * 4
-            bytes[idx] = r.toByte()
-            bytes[idx + 1] = g.toByte()
-            bytes[idx + 2] = b.toByte()
-            bytes[idx + 3] = a.toByte()
-        }
-
-        val filterIdsJson = JSONArray(selected).toString()
-
-        Log.d("VisionResult", "visionEngine=$visionEngine, bytes=${bytes.size}, w=$width, h=$height, stride=${width * 4}")
-        val paramsJson = filterParams.toString()
-
-        val results = visionEngine?.callAttr(
-            "process_filters",
-            bytes,
-            width,
-            height,
-            width * 4,  // rowStride = width * 4 для ровного RGBA
-            filterIdsJson,
-            paramsJson
-        )
-
-        Log.d("VisionResult", "results=$results")
-
-        // Парсим результаты
-        val parsed = parseResults(results)
-        showResults(parsed)
-
-        // Отрисовка результатов поверх изображения
-        val overlayRegions = mutableListOf<OverlayView.Region>()
-        for (r in parsed) {
-            for (region in r.regions) {
-                overlayRegions.add(
-                    OverlayView.Region(
-                        cx = region.first,
-                        cy = region.second,
-                        radius = region.third,
-                        filterNumber = r.number
-                    )
+                val filterIdsJson = JSONArray(selected).toString()
+                val paramsJson = filterParams.toString()
+                val results = visionEngine?.callAttr(
+                    "process_filters", bytes, width, height, width * 4,
+                    filterIdsJson, paramsJson
                 )
+                val parsed = parseResults(results)
+
+                val overlayRegions = mutableListOf<OverlayView.Region>()
+                for (r in parsed) for (region in r.regions) {
+                    overlayRegions.add(OverlayView.Region(region.first, region.second, region.third, r.number))
+                }
+
+                requireActivity().runOnUiThread {
+                    showResults(parsed)
+                    lastOverlayRegions = overlayRegions
+                    overlayView.updateRegions(overlayRegions, width, height)
+                    renderStep(currentStep)
+                }
+            } catch (e: Exception) {
+                Log.e("VisionEngine", "Ошибка обработки", e)
+                requireActivity().runOnUiThread { resultsText.text = "Ошибка: ${e.message}" }
             }
         }
-        lastOverlayRegions = overlayRegions
-        Log.d("VisionResult", "overlayRegions=$overlayRegions")
-        overlayView.updateRegions(overlayRegions, width, height)
     }
 
     private fun parseResults(results: PyObject?): List<FilterResult> {
@@ -324,6 +322,7 @@ class ManualFragment : Fragment() {
         imagePlaceholder.visibility = View.VISIBLE
         resultsText.text = getString(R.string.no_filters_selected)
         overlayView.clear()
+        overlayView.visibility = View.GONE
         for (i in 0 until filtersContainer.childCount) {
             (filtersContainer.getChildAt(i) as? CheckBox)?.isChecked = false
         }
@@ -398,6 +397,72 @@ class ManualFragment : Fragment() {
             4 -> android.graphics.Color.YELLOW
             5 -> android.graphics.Color.RED
             else -> android.graphics.Color.WHITE
+        }
+    }
+
+    private fun renderStep(stepIndex: Int) {
+        val path = currentImagePath ?: return
+
+        // Показываем OverlayView только для финального результата (шаг 3)
+        overlayView.visibility = if (stepIndex == 4) View.VISIBLE else View.GONE
+
+        processingExecutor.execute {
+            try {
+                val bmp = BitmapFactory.decodeFile(path) ?: return@execute
+                val width = bmp.width
+                val height = bmp.height
+                val bytes = ByteArray(width * height * 4)
+                val intPixels = IntArray(width * height)
+                bmp.getPixels(intPixels, 0, width, 0, 0, width, height)
+
+                for (i in intPixels.indices) {
+                    val p = intPixels[i]
+                    val a = (p shr 24) and 0xFF
+                    val r = (p shr 16) and 0xFF
+                    val g = (p shr 8) and 0xFF
+                    val b = p and 0xFF
+                    val idx = i * 4
+                    bytes[idx] = r.toByte()
+                    bytes[idx + 1] = g.toByte()
+                    bytes[idx + 2] = b.toByte()
+                    bytes[idx + 3] = a.toByte()
+                }
+
+                val paramsJson = filterParams.toString()
+                val result = visionEngine?.callAttr(
+                    "process_debug_step",
+                    bytes, width, height, width * 4,
+                    stepIndex, paramsJson
+                )
+
+                if (result != null) {
+                    val outBytes = result.toJava(ByteArray::class.java)
+                    Log.d("VisionResult", "step $stepIndex: outBytes.size=${outBytes.size}, nonzero=${outBytes.count { it.toInt() != 0 }}")
+                    val outIntPixels = IntArray(width * height)
+                    for (i in outIntPixels.indices) {
+                        val idx = i * 4
+                        val r = outBytes[idx].toInt() and 0xFF
+                        val g = outBytes[idx + 1].toInt() and 0xFF
+                        val b = outBytes[idx + 2].toInt() and 0xFF
+                        val a = outBytes[idx + 3].toInt() and 0xFF
+                        outIntPixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                    }
+                    val outBmp = createBitmap(width, height)
+                    outBmp.setPixels(outIntPixels, 0, width, 0, 0, width, height)
+
+                    requireActivity().runOnUiThread {
+                        val maxDim = 1024
+                        val scale = maxDim.toFloat() / maxOf(outBmp.width, outBmp.height)
+                        val newW = (outBmp.width * scale).toInt()
+                        val newH = (outBmp.height * scale).toInt()
+                        val displayBmp = outBmp.scale(newW, newH)
+                        imageView.setImageBitmap(displayBmp)
+                        imagePlaceholder.visibility = View.GONE
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("VisionEngine", "Ошибка renderStep", e)
+            }
         }
     }
 

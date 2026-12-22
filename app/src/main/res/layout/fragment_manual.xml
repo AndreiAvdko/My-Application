@@ -11,6 +11,14 @@
         android:padding="12dp">
 
         <!-- Область изображения -->
+        <!-- Выбор шага -->
+        <Spinner
+            android:id="@+id/stepSpinner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" />
+
+        <!-- Область изображения -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="300dp"
@@ -20,8 +28,7 @@
                 android:id="@+id/imageView"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:scaleType="fitCenter"
-                android:contentDescription="@string/no_image" />
+                android:scaleType="fitCenter" />
 
             <com.example.myapplication.OverlayView
                 android:id="@+id/overlayView"
@@ -36,7 +43,6 @@
                 android:text="@string/no_image"
                 android:textColor="#888888" />
 
-            <!-- Сюда позже добавим OverlayView для отрисовки результатов -->
         </FrameLayout>
 
         <!-- Кнопки получения изображения -->
