@@ -459,6 +459,8 @@ class ManualFragment : Fragment() {
                         imageView.setImageBitmap(displayBmp)
                         imagePlaceholder.visibility = View.GONE
                     }
+                } else {
+                    Log.e("VisionResult", "step $stepIndex: result is null")
                 }
             } catch (e: Exception) {
                 Log.e("VisionEngine", "Ошибка renderStep", e)
