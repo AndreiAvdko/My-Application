@@ -7,11 +7,6 @@ import json
 # ============ ПАРАМЕТРЫ ПО УМОЛЧАНИЮ ========================
 # ============================================================
 DEFAULT_PARAMS = {
-    # Шаг 0: матирование
-    "LAB_SPEC_THRESH": 230,
-    "SPEC_DILATE_KSIZE": 9,
-    "SPEC_OPEN_KSIZE": 3,
-    "INPAINT_RADIUS": 7,
     # Шаг 1: ROI
     "ROI_CLOSE_KSIZE": 15,
     "ROI_OPEN_KSIZE": 15,
@@ -52,30 +47,6 @@ def decode_frame(java_bytes, width, height, row_stride):
         return cv2.cvtColor(image, cv2.COLOR_RGBA2BGR)
     except Exception:
         return None
-
-
-# ============================================================
-# ============ ШАГИ ОБРАБОТКИ ================================
-# ============================================================
-def step0_inpaint(bgr, params):
-    """Матирование глянца. Возвращает (img_no_gloss, spec_mask)."""
-    # cv2.setNumThreads(0)
-    # lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
-    # L = lab[:, :, 0]
-
-    # spec_mask = (L > params["LAB_SPEC_THRESH"]).astype(np.uint8) * 255
-    # k_dil = np.ones((params["SPEC_DILATE_KSIZE"], params["SPEC_DILATE_KSIZE"]), np.uint8)
-    # spec_mask = cv2.dilate(spec_mask, k_dil, iterations=1)
-    # k_open = np.ones((params["SPEC_OPEN_KSIZE"], params["SPEC_OPEN_KSIZE"]), np.uint8)
-    # spec_mask = cv2.morphologyEx(spec_mask, cv2.MORPH_OPEN, k_open)
-
-    # img_no_gloss = cv2.inpaint(
-    #     bgr, spec_mask,
-    #     inpaintRadius=params["INPAINT_RADIUS"],
-    #     flags=cv2.INPAINT_TELEA
-    # )
-    # return img_no_gloss, spec_mask
-    return bgr, np.zeros(bgr.shape[:2], dtype=np.uint8)
 
 def fill_holes(mask, ksize):
     """Заполняет внутренние дырки в бинарной маске (uint8 0/255)."""
@@ -189,10 +160,10 @@ def step3_contours(inclusions, bgr, sausage_inner, params):
 # ============================================================
 def process_debug_step(java_bytes, width, height, row_stride, step_index, params_json):
     """
-    Выполняет один шаг конвейера и возвращает изображение (BGR или маску) в виде bytes.
-    step_index: 0 = оригинал, 1 = inpaint, 2 = ROI, 3 = inclusions, 4 = result.
-    Возвращает (bgr_bytes, w, h, is_mask) — но Chaquopy умеет возвращать только PyObject,
-    поэтому вернём список [bytes, w, h, is_mask] или просто None при ошибке.
+        Выполняет один шаг конвейера и возвращает изображение (BGR или маску) в виде bytes.
+        step_index: 0 = оригинал, 1 = inpaint, 2 = ROI, 3 = inclusions, 4 = result.
+        Возвращает (bgr_bytes, w, h, is_mask) — но Chaquopy умеет возвращать только PyObject,
+        поэтому вернём список [bytes, w, h, is_mask] или просто None при ошибке.
     """
     try:
         params = dict(DEFAULT_PARAMS)
@@ -207,32 +178,29 @@ def process_debug_step(java_bytes, width, height, row_stride, step_index, params
             return None
 
         if step_index == 0:
+            # Оригинал
             out_bgr = bgr
         elif step_index == 1:
-            out_bgr, _ = step0_inpaint(bgr, params)
-        elif step_index == 2:
-            img_no_gloss, _ = step0_inpaint(bgr, params)
-            roi = step1_roi(img_no_gloss, params)
-            print(f"[vision_engine] step2 roi: nonzero={np.count_nonzero(roi)}, shape={roi.shape}")
+            # ROI
+            roi = step1_roi(bgr, params)
             out_bgr = bgr.copy()
             out_bgr[roi == 0] = (out_bgr[roi == 0] * 0.25).astype(np.uint8)
-        elif step_index == 3:
-            img_no_gloss, _ = step0_inpaint(bgr, params)
-            roi = step1_roi(img_no_gloss, params)
-            inc = step2_inclusions(img_no_gloss, roi, params)
+        elif step_index == 2:
+            # Включения
+            roi = step1_roi(bgr, params)
+            inc = step2_inclusions(bgr, roi, params)
             out_bgr = cv2.cvtColor(inc, cv2.COLOR_GRAY2BGR)
-        elif step_index == 4:
-            img_no_gloss, _ = step0_inpaint(bgr, params)
-            roi = step1_roi(img_no_gloss, params)
-            inc = step2_inclusions(img_no_gloss, roi, params)
-            regions = step3_contours(inc, img_no_gloss, roi, params)
-            out_bgr = img_no_gloss.copy()
+        elif step_index == 3:
+            # Результат
+            roi = step1_roi(bgr, params)
+            inc = step2_inclusions(bgr, roi, params)
+            regions = step3_contours(inc, bgr, roi, params)
+            out_bgr = bgr.copy()
             for (cx, cy, r) in regions:
                 cv2.circle(out_bgr, (int(cx), int(cy)), int(r), (0, 255, 0), 9)
         else:
             out_bgr = bgr
 
-        # Конвертируем BGR в RGBA для передачи в Kotlin
         out_rgba = cv2.cvtColor(out_bgr, cv2.COLOR_BGR2RGBA)
         return out_rgba.tobytes()
     except Exception as e:
@@ -248,10 +216,9 @@ def filter_glove(bgr, params=None):
     full_params = dict(DEFAULT_PARAMS)
     full_params.update(params)
 
-    img_no_gloss, _ = step0_inpaint(bgr, full_params)
-    roi = step1_roi(img_no_gloss, full_params)
-    inc = step2_inclusions(img_no_gloss, roi, full_params)
-    regions = step3_contours(inc, img_no_gloss, roi, full_params)
+    roi = step1_roi(bgr, full_params)
+    inc = step2_inclusions(bgr, roi, full_params)
+    regions = step3_contours(inc, bgr, roi, full_params)
 
     return {
         "found": len(regions) > 0,
@@ -307,7 +274,8 @@ def process_filters(java_bytes, width, height, row_stride, filter_ids_json, para
         if f["id"] not in filter_ids:
             continue
         try:
-            params = dict(f.get("params", {}))
+            params = dict(DEFAULT_PARAMS)
+            params.update(f.get("params", {}))
             params.update(all_params.get(f["id"], {}))
             result = f["func"](bgr, params)
             results.append({

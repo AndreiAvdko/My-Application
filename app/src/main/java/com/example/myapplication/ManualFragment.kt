@@ -98,7 +98,7 @@ class ManualFragment : Fragment() {
         resultsText = view.findViewById(R.id.resultsText)
 
         stepSpinner = view.findViewById(R.id.stepSpinner)
-        val steps = listOf("Оригинал", "Шаг 0: матирование", "Шаг 1: ROI", "Шаг 2: включения", "Шаг 3: результат")
+        val steps = listOf("Оригинал", "Шаг 1: ROI", "Шаг 2: включения", "Шаг 3: результат")
         val adapter = android.widget.ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, steps)
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         stepSpinner.adapter = adapter
@@ -404,7 +404,7 @@ class ManualFragment : Fragment() {
         val path = currentImagePath ?: return
 
         // Показываем OverlayView только для финального результата (шаг 3)
-        overlayView.visibility = if (stepIndex == 4) View.VISIBLE else View.GONE
+        overlayView.visibility = if (stepIndex == 3) View.VISIBLE else View.GONE
 
         processingExecutor.execute {
             try {
