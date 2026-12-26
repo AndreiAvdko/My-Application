@@ -99,6 +99,14 @@
                 android:text="@string/btn_reset" />
         </LinearLayout>
 
+        <!-- Кнопка настроек шагов — отдельно, вне горизонтального контейнера -->
+        <Button
+            android:id="@+id/btnStepSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Настройки шагов" />
+
         <!-- Панель фильтров -->
         <TextView
             android:layout_width="match_parent"

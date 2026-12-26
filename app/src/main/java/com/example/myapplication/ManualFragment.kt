@@ -36,6 +36,7 @@ class ManualFragment : Fragment() {
 
     private lateinit var stepSpinner: android.widget.Spinner
 
+    private lateinit var stepParams: StepParams
     private val processingExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var currentStep = 0
 
@@ -89,6 +90,7 @@ class ManualFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        stepParams = StepParams(requireContext())
         imageView = view.findViewById(R.id.imageView)
         overlayView = view.findViewById(R.id.overlayView)
         imagePlaceholder = view.findViewById(R.id.imagePlaceholder)
@@ -142,6 +144,9 @@ class ManualFragment : Fragment() {
         }
         view.findViewById<Button>(R.id.btnReset).setOnClickListener {
             resetState()
+        }
+        view.findViewById<Button>(R.id.btnStepSettings).setOnClickListener {
+            startActivity(Intent(requireContext(), StepSettingsActivity::class.java))
         }
     }
 
@@ -225,7 +230,9 @@ class ManualFragment : Fragment() {
                 }
 
                 val filterIdsJson = JSONArray(selected).toString()
-                val paramsJson = filterParams.toString()
+                val paramsJson = stepParams.toJson()
+
+                Log.d("VisionResult", "processImage: stepParams=${stepParams.toJson()}")
                 val results = visionEngine?.callAttr(
                     "process_filters", bytes, width, height, width * 4,
                     filterIdsJson, paramsJson
@@ -428,7 +435,7 @@ class ManualFragment : Fragment() {
                     bytes[idx + 3] = a.toByte()
                 }
 
-                val paramsJson = filterParams.toString()
+                val paramsJson = stepParams.toJson()
                 val result = visionEngine?.callAttr(
                     "process_debug_step",
                     bytes, width, height, width * 4,
@@ -482,6 +489,12 @@ class ManualFragment : Fragment() {
             }
             .setNegativeButton("Отмена", null)
             .show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        stepParams = StepParams(requireContext())
+        Log.d("VisionResult", "onResume: stepParams reloaded, json=${stepParams.toJson()}")
     }
 
     data class FilterInfo(val id: String, val number: Int, val name: String)

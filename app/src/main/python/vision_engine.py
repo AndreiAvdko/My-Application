@@ -265,7 +265,7 @@ def process_filters(java_bytes, width, height, row_stride, filter_ids_json, para
 
     try:
         filter_ids = json.loads(filter_ids_json)
-        all_params = json.loads(params_json)
+        user_params = json.loads(params_json)
     except Exception:
         return []
 
@@ -276,7 +276,7 @@ def process_filters(java_bytes, width, height, row_stride, filter_ids_json, para
         try:
             params = dict(DEFAULT_PARAMS)
             params.update(f.get("params", {}))
-            params.update(all_params.get(f["id"], {}))
+            params.update(user_params)  # параметры шагов из Kotlin
             result = f["func"](bgr, params)
             results.append({
                 "id": f["id"],

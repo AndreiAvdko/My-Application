@@ -34,6 +34,10 @@
             android:name=".CameraCaptureActivity"
             android:exported="false"
             android:theme="@style/Theme.MyApplication" />
+
+        <activity
+            android:name=".StepSettingsActivity"
+            android:exported="false" />
     </application>
 
 </manifest>
